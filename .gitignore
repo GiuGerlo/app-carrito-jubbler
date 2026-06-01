@@ -1,0 +1,40 @@
+# env locals
+.env
+.env.local
+*.local
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Backend (Laravel) - vendor/node_modules ignorados en su propio .gitignore tambien
+/backend/vendor/
+/backend/.env
+/backend/storage/*.key
+/backend/storage/framework/cache/data/
+/backend/storage/framework/sessions/
+/backend/storage/framework/views/
+/backend/storage/logs/
+/backend/public/storage
+/backend/public/hot
+
+# Frontend (Vue)
+/frontend/node_modules/
+/frontend/dist/
+/frontend/.env.local
+/frontend/.vite/
+
+# Docker
+*.log
+
+#CLAUDE
+.claude/
+CLAUDE.md
+
+#DOCS
+docs/
