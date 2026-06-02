@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ChevronRight, ReceiptText } from 'lucide-vue-next'
 import { getSales } from '../api/sales'
@@ -9,16 +9,49 @@ import SkeletonBlock from '../components/SkeletonBlock.vue'
 const router = useRouter()
 const sales = ref([])
 const loading = ref(true)
+const conectando = ref(false)
 const error = ref('')
 
-onMounted(async () => {
+const MAX_INTENTOS = 45
+let intentos = 0
+let timer = null
+
+// Mismo patrón que ProductsView: reintenta si el backend aún no responde.
+async function cargar() {
   try {
     sales.value = await getSales()
-  } catch (e) {
-    error.value = 'No se pudieron cargar las ventas.'
-  } finally {
+    conectando.value = false
     loading.value = false
+    error.value = ''
+  } catch (e) {
+    if (!e.response) {
+      intentos++
+      if (intentos >= MAX_INTENTOS) {
+        loading.value = false
+        conectando.value = false
+        error.value = 'No se pudo conectar con el servidor.'
+        return
+      }
+      conectando.value = true
+      timer = setTimeout(cargar, 2000)
+    } else {
+      loading.value = false
+      conectando.value = false
+      error.value = 'No se pudieron cargar las ventas.'
+    }
   }
+}
+
+function reintentar() {
+  intentos = 0
+  error.value = ''
+  loading.value = true
+  cargar()
+}
+
+onMounted(cargar)
+onUnmounted(() => {
+  if (timer) clearTimeout(timer)
 })
 
 function fecha(iso) {
@@ -39,10 +72,18 @@ function abrir(id) {
 <template>
   <h1>Ventas</h1>
 
-  <div v-if="loading" class="skel-list">
+  <p v-if="conectando" class="aviso">
+    Levantando el servidor… el primer arranque puede tardar hasta ~1 minuto.
+  </p>
+
+  <div v-if="error" class="error">
+    <p>{{ error }}</p>
+    <button class="btn btn-outline" @click="reintentar">Reintentar</button>
+  </div>
+
+  <div v-else-if="loading || conectando" class="skel-list">
     <SkeletonBlock v-for="n in 5" :key="n" height="2.4rem" radius="8px" />
   </div>
-  <p v-else-if="error" class="error">{{ error }}</p>
 
   <div v-else-if="sales.length === 0" class="vacio">
     <ReceiptText :size="32" :stroke-width="1.25" />
@@ -135,7 +176,17 @@ th {
   border-radius: 999px;
   color: var(--text-muted);
 }
+.aviso {
+  color: var(--text-muted);
+  margin: 0.5rem 0 1rem;
+  font-size: 0.95rem;
+}
 .error {
   color: var(--danger);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin: 0.5rem 0 1rem;
 }
 </style>

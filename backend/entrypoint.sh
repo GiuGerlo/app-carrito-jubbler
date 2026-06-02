@@ -27,7 +27,7 @@ EOF
 # Vendor: instalar si falta
 if [ ! -d vendor ] || [ ! -f vendor/autoload.php ]; then
     echo "[entrypoint] instalando dependencias composer"
-    composer install --no-interaction --prefer-dist --no-progress
+    composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist --no-progress
 fi
 
 # APP_KEY: generar si esta vacio

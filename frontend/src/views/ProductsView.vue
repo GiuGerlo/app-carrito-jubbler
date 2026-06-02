@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, reactive } from 'vue'
+import { ref, onMounted, onUnmounted, reactive } from 'vue'
 import { Plus, RotateCcw } from 'lucide-vue-next'
 import { getProducts, reseedProducts } from '../api/products'
 import { useCartStore } from '../stores/cart'
@@ -8,25 +8,61 @@ import SkeletonBlock from '../components/SkeletonBlock.vue'
 
 const cart = useCartStore()
 const products = ref([])
-const loading = ref(true)
+const loading = ref(true) // primera carga (muestra skeletons)
+const conectando = ref(false) // backend todavía levantando, reintentando
 const reponiendo = ref(false)
 const error = ref('')
 // cantidad elegida por producto (id -> qty)
 const qty = reactive({})
 
+const MAX_INTENTOS = 45 // ~90s reintentando cada 2s
+let intentos = 0
+let timer = null
+
 function initQty() {
   for (const p of products.value) qty[p.id] = 1
 }
 
-onMounted(async () => {
+// Carga con reintentos: si el backend todavía no responde (sin respuesta HTTP),
+// reintenta cada 2s en vez de mostrar un error. Cubre el primer arranque de Docker.
+async function cargar() {
   try {
     products.value = await getProducts()
     initQty()
-  } catch (e) {
-    error.value = 'No se pudieron cargar los productos. ¿Está levantado el backend?'
-  } finally {
+    conectando.value = false
     loading.value = false
+    error.value = ''
+  } catch (e) {
+    if (!e.response) {
+      // Sin respuesta HTTP -> el servidor aún no está listo.
+      intentos++
+      if (intentos >= MAX_INTENTOS) {
+        loading.value = false
+        conectando.value = false
+        error.value = 'No se pudo conectar con el servidor. Verificá que el backend esté levantado.'
+        return
+      }
+      conectando.value = true
+      timer = setTimeout(cargar, 2000)
+    } else {
+      // Error HTTP real (4xx/5xx).
+      loading.value = false
+      conectando.value = false
+      error.value = 'No se pudieron cargar los productos.'
+    }
   }
+}
+
+function reintentar() {
+  intentos = 0
+  error.value = ''
+  loading.value = true
+  cargar()
+}
+
+onMounted(cargar)
+onUnmounted(() => {
+  if (timer) clearTimeout(timer)
 })
 
 async function reponer() {
@@ -55,16 +91,25 @@ function agregar(p) {
 <template>
   <div class="head">
     <h1>Productos</h1>
-    <button class="btn btn-outline" :disabled="reponiendo || loading" @click="reponer">
+    <button class="btn btn-outline" :disabled="reponiendo || loading || conectando" @click="reponer">
       <RotateCcw :size="16" :stroke-width="1.75" />
       {{ reponiendo ? 'Reponiendo…' : 'Reponer stock' }}
     </button>
   </div>
 
-  <p v-if="error" class="error">{{ error }}</p>
+  <!-- Backend todavía levantando -->
+  <p v-if="conectando" class="aviso">
+    Levantando el servidor… el primer arranque puede tardar hasta ~1 minuto.
+  </p>
 
-  <!-- Skeletons mientras carga -->
-  <div v-if="loading" class="grid">
+  <!-- Error real o reintentos agotados -->
+  <div v-if="error" class="error">
+    <p>{{ error }}</p>
+    <button class="btn btn-outline" @click="reintentar">Reintentar</button>
+  </div>
+
+  <!-- Skeletons mientras carga o conecta -->
+  <div v-if="(loading || conectando) && !error" class="grid">
     <article v-for="n in 3" :key="n" class="card">
       <SkeletonBlock height="1.1rem" width="60%" />
       <SkeletonBlock height="1.6rem" width="50%" radius="8px" />
@@ -73,7 +118,7 @@ function agregar(p) {
     </article>
   </div>
 
-  <div v-else class="grid">
+  <div v-else-if="!error" class="grid">
     <article v-for="p in products" :key="p.id" class="card">
       <div class="card-head">
         <h2>{{ p.detalle }}</h2>
@@ -171,7 +216,17 @@ function agregar(p) {
 .acciones .btn {
   flex: 1;
 }
+.aviso {
+  color: var(--text-muted);
+  margin: 0.5rem 0 1rem;
+  font-size: 0.95rem;
+}
 .error {
   color: var(--danger);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin: 0.5rem 0 1rem;
 }
 </style>
