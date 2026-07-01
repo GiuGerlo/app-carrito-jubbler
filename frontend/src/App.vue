@@ -1,12 +1,16 @@
 <script setup>
 import { RouterLink, RouterView } from 'vue-router'
 import { Store, Boxes, ShoppingCart, ReceiptText } from 'lucide-vue-next'
+import { Toaster } from 'vue-sonner'
+import 'vue-sonner/style.css'
 import { useCartStore } from './stores/cart'
 
 const cart = useCartStore()
 </script>
 
 <template>
+  <Toaster position="top-center" :rich-colors="true" :duration="3000" />
+
   <header class="topbar">
     <RouterLink to="/" class="brand">
       <Store :size="20" :stroke-width="1.75" />

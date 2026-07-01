@@ -1,10 +1,12 @@
 <script setup>
 import { ref, onMounted, onUnmounted, reactive } from 'vue'
-import { Plus, RotateCcw } from 'lucide-vue-next'
+import { Plus, RotateCcw, RefreshCw, Trash2 } from 'lucide-vue-next'
+import { toast } from 'vue-sonner'
 import { getProducts, reseedProducts } from '../api/products'
 import { useCartStore } from '../stores/cart'
 import { money } from '../utils/money'
 import SkeletonBlock from '../components/SkeletonBlock.vue'
+import QtyStepper from '../components/QtyStepper.vue'
 
 const cart = useCartStore()
 const products = ref([])
@@ -19,8 +21,18 @@ const MAX_INTENTOS = 45 // ~90s reintentando cada 2s
 let intentos = 0
 let timer = null
 
+// Si el producto ya está en el carrito devuelve su línea (para precargar
+// cantidad y cambiar el botón a "Actualizar").
+function enCarrito(id) {
+  return cart.items.find((it) => it.product.id === id)
+}
+
+// Precarga el input: si el producto ya está en carrito, muestra esa cantidad.
 function initQty() {
-  for (const p of products.value) qty[p.id] = 1
+  for (const p of products.value) {
+    const linea = enCarrito(p.id)
+    qty[p.id] = linea ? linea.cantidad : 1
+  }
 }
 
 // Carga con reintentos: si el backend todavía no responde (sin respuesta HTTP),
@@ -71,8 +83,10 @@ async function reponer() {
     products.value = await reseedProducts()
     initQty()
     cart.clear() // el stock cambió, el carrito ya no es válido
+    toast.success('Stock repuesto a los valores originales')
   } catch (e) {
     error.value = 'No se pudo reponer el stock.'
+    toast.error('No se pudo reponer el stock')
   } finally {
     reponiendo.value = false
   }
@@ -83,8 +97,24 @@ function precioConIva(p) {
   return Number(p.precio_unitario) * (1 + Number(p.iva) / 100)
 }
 
-function agregar(p) {
-  cart.add(p, qty[p.id])
+function agregarOActualizar(p) {
+  const yaEsta = enCarrito(p.id)
+  const r = yaEsta ? cart.setQty(p.id, qty[p.id]) : cart.add(p, qty[p.id])
+  qty[p.id] = r.cantidad // el input queda mostrando lo real en carrito
+  if (r.recortado) {
+    toast.warning(`Solo hay ${p.stock} de ${p.detalle}. Se cargaron ${r.cantidad}.`)
+  } else if (yaEsta) {
+    toast.success(`${p.detalle}: cantidad actualizada a ${r.cantidad}`)
+  } else {
+    toast.success(`${r.agregadas} × ${p.detalle} agregado al carrito`)
+  }
+}
+
+// Quitar del carrito sin salir de Productos (por si te equivocaste).
+function quitar(p) {
+  cart.remove(p.id)
+  qty[p.id] = 1
+  toast.success(`${p.detalle} quitado del carrito`)
 }
 </script>
 
@@ -135,18 +165,25 @@ function agregar(p) {
       </p>
 
       <div class="acciones">
-        <input
-          class="input qty"
-          type="number"
-          min="1"
-          :max="p.stock"
-          v-model.number="qty[p.id]"
-          :disabled="p.stock === 0"
-        />
-        <button class="btn" :disabled="p.stock === 0" @click="agregar(p)">
-          <Plus :size="16" :stroke-width="2" />
-          Agregar
-        </button>
+        <QtyStepper v-model="qty[p.id]" :max="p.stock" :disabled="p.stock === 0" block />
+        <div class="acciones-btns">
+          <button
+            :class="['btn', { 'btn-secondary': enCarrito(p.id) }]"
+            :disabled="p.stock === 0"
+            @click="agregarOActualizar(p)"
+          >
+            <component :is="enCarrito(p.id) ? RefreshCw : Plus" :size="16" :stroke-width="2" />
+            {{ enCarrito(p.id) ? 'Actualizar' : 'Agregar' }}
+          </button>
+          <button
+            v-if="enCarrito(p.id)"
+            class="icon-remove"
+            title="Quitar del carrito"
+            @click="quitar(p)"
+          >
+            <Trash2 :size="16" :stroke-width="1.75" />
+          </button>
+        </div>
       </div>
     </article>
   </div>
@@ -208,13 +245,33 @@ function agregar(p) {
 }
 .acciones {
   display: flex;
+  flex-direction: column;
+  align-items: flex-start; /* que el stepper no se estire a lo ancho */
   gap: 0.5rem;
 }
-.qty {
-  width: 64px;
+.acciones-btns {
+  display: flex;
+  gap: 0.5rem;
+  width: 100%; /* la fila de botones sí ocupa todo el ancho */
 }
-.acciones .btn {
+.acciones-btns .btn {
   flex: 1;
+}
+.icon-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  flex-shrink: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.icon-remove:hover {
+  color: var(--danger);
+  border-color: var(--danger);
 }
 .aviso {
   color: var(--text-muted);

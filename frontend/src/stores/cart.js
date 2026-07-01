@@ -1,6 +1,17 @@
 import { defineStore } from 'pinia'
 import { createSale } from '../api/sales'
 
+// Clave de localStorage para persistir el carrito entre recargas.
+export const CART_STORAGE_KEY = 'carrito-jubbler:items'
+
+function cargarItems() {
+  try {
+    return JSON.parse(localStorage.getItem(CART_STORAGE_KEY)) || []
+  } catch {
+    return []
+  }
+}
+
 // Redondeo a 2 decimales (los importes vienen como string neto del backend).
 function round2(n) {
   return Math.round((n + Number.EPSILON) * 100) / 100
@@ -9,7 +20,7 @@ function round2(n) {
 export const useCartStore = defineStore('cart', {
   state: () => ({
     // items: [ { product, cantidad } ]  -> product es el objeto completo de la API
-    items: [],
+    items: cargarItems(),
   }),
 
   getters: {
@@ -62,20 +73,25 @@ export const useCartStore = defineStore('cart', {
   },
 
   actions: {
+    // Devuelve { cantidad, agregadas, recortado } para que la vista pueda avisar
+    // si se cargaron menos unidades que las pedidas por falta de stock.
     add(product, qty = 1) {
       const existing = this.items.find((it) => it.product.id === product.id)
-      if (existing) {
-        existing.cantidad = Math.min(existing.cantidad + qty, product.stock)
-      } else {
-        this.items.push({ product, cantidad: Math.min(qty, product.stock) })
-      }
+      const base = existing ? existing.cantidad : 0
+      const pedido = base + qty
+      const final = Math.min(pedido, product.stock)
+      if (existing) existing.cantidad = final
+      else this.items.push({ product, cantidad: final })
+      return { cantidad: final, agregadas: final - base, recortado: pedido > product.stock }
     },
 
+    // Fija la cantidad (usado por el botón "Actualizar" y el input del carrito).
     setQty(productId, qty) {
       const it = this.items.find((i) => i.product.id === productId)
-      if (!it) return
-      const n = Math.max(1, Math.min(qty, it.product.stock))
-      it.cantidad = n
+      if (!it) return { cantidad: 0, recortado: false }
+      const final = Math.max(1, Math.min(qty, it.product.stock))
+      it.cantidad = final
+      return { cantidad: final, recortado: qty > it.product.stock }
     },
 
     remove(productId) {

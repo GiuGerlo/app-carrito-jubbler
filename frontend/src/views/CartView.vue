@@ -1,9 +1,11 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Trash2 } from 'lucide-vue-next'
+import { toast } from 'vue-sonner'
 import { useCartStore } from '../stores/cart'
 import { money } from '../utils/money'
+import QtyStepper from '../components/QtyStepper.vue'
 
 const cart = useCartStore()
 const router = useRouter()
@@ -11,16 +13,58 @@ const router = useRouter()
 const enviando = ref(false)
 const error = ref('')
 
+// Vaciar carrito con doble confirmación (evita borrados accidentales).
+const confirmandoVaciar = ref(false)
+let vaciarTimer = null
+
+function pedirVaciar() {
+  confirmandoVaciar.value = true
+  // ponytail: auto-desarma a los 4s para que el botón destructivo no quede armado
+  clearTimeout(vaciarTimer)
+  vaciarTimer = setTimeout(() => (confirmandoVaciar.value = false), 4000)
+}
+
+function cancelarVaciar() {
+  confirmandoVaciar.value = false
+  clearTimeout(vaciarTimer)
+}
+
+function vaciar() {
+  cart.clear()
+  cancelarVaciar()
+  toast.success('Carrito vaciado')
+}
+
+onUnmounted(() => clearTimeout(vaciarTimer))
+
+function quitar(l) {
+  cart.remove(l.id)
+  toast.success(`${l.detalle} quitado del carrito`)
+}
+
+function cambiarQty(l, valor) {
+  const r = cart.setQty(l.id, Number(valor))
+  // id fijo por producto: cambios rápidos actualizan el mismo toast, no apilan.
+  const opts = { id: `qty-${l.id}` }
+  if (r.recortado) {
+    toast.warning(`Solo hay ${l.stock} de ${l.detalle}. Se dejaron ${r.cantidad}.`, opts)
+  } else {
+    toast.success(`${l.detalle}: cantidad actualizada a ${r.cantidad}`, opts)
+  }
+}
+
 async function confirmar() {
   enviando.value = true
   error.value = ''
   try {
     const id = await cart.checkout()
     cart.clear()
+    toast.success(`Compra registrada (venta #${id})`)
     router.push({ name: 'sale', params: { id } })
   } catch (e) {
     // El backend devuelve 422 con un mensaje (ej: stock insuficiente).
     error.value = e?.response?.data?.message || 'No se pudo cerrar la compra.'
+    toast.error(error.value)
   } finally {
     enviando.value = false
   }
@@ -53,18 +97,15 @@ async function confirmar() {
           <td>{{ money(l.precioUnitario) }}</td>
           <td>{{ l.ivaPct }}%</td>
           <td>
-            <input
-              class="input qty"
-              type="number"
-              min="1"
+            <QtyStepper
+              :model-value="l.cantidad"
               :max="l.stock"
-              :value="l.cantidad"
-              @input="cart.setQty(l.id, Number($event.target.value))"
+              @update:model-value="(v) => cambiarQty(l, v)"
             />
           </td>
           <td class="num">{{ money(l.total) }}</td>
           <td class="num">
-            <button class="icon-btn" title="Quitar" @click="cart.remove(l.id)">
+            <button class="icon-btn" title="Quitar" @click="quitar(l)">
               <Trash2 :size="16" :stroke-width="1.75" />
             </button>
           </td>
@@ -90,6 +131,18 @@ async function confirmar() {
     <p v-if="error" class="error">{{ error }}</p>
 
     <div class="acciones">
+      <div class="vaciar">
+        <button v-if="!confirmandoVaciar" class="btn btn-outline" @click="pedirVaciar">
+          <Trash2 :size="16" :stroke-width="1.75" />
+          Vaciar carrito
+        </button>
+        <template v-else>
+          <span class="confirm-txt">¿Vaciar todo?</span>
+          <button class="btn btn-outline" @click="cancelarVaciar">Cancelar</button>
+          <button class="btn btn-danger" @click="vaciar">Sí, vaciar</button>
+        </template>
+      </div>
+
       <button class="btn" :disabled="enviando" @click="confirmar">
         {{ enviando ? 'Procesando…' : 'Confirmar compra' }}
       </button>
@@ -131,9 +184,6 @@ th {
 }
 .num {
   text-align: right;
-}
-.qty {
-  width: 60px;
 }
 .icon-btn {
   background: none;
@@ -183,8 +233,29 @@ th {
 }
 .acciones {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
   margin-top: 1.25rem;
+}
+.vaciar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.confirm-txt {
+  color: var(--danger);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(0.92);
 }
 .error {
   color: var(--danger);

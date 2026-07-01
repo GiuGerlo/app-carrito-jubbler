@@ -65,6 +65,17 @@ h2 {
   opacity: 0.4;
 }
 
+/* Botón secundario gris (acción distinta a la principal negra, ej: "Actualizar") */
+.btn-secondary {
+  background: var(--border);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.btn-secondary:hover:not(:disabled) {
+  background: var(--border-strong);
+  border-color: var(--text-muted);
+}
+
 /* Botón secundario (outline) */
 .btn-outline {
   background: transparent;

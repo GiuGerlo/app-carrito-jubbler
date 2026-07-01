@@ -9,6 +9,7 @@ export default defineConfig({
     port: 5173,
     // El bind mount de Windows->contenedor Linux no propaga eventos de FS;
     // el polling permite que el hot-reload funcione igual.
-    watch: { usePolling: true },
+    // interval alto = menos CPU (el polling constante hacía lento a Windows).
+    watch: { usePolling: true, interval: 800 },
   },
 })
